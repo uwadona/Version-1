@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RwaConnect</title>
+<style>
+  body{font-family:Arial,sans-serif;background:#f0f2f5;margin:0;padding:0}
+ .container{max-width:600px;margin:auto;background:white;min-height:100vh}
+ .header{background:#1877f2;color:white;padding:15px;font-size:20px;font-weight:bold;position:sticky;top:0}
+ .auth,.post-box,.post{padding:15px;border-bottom:1px solid #ddd}
+  input,textarea,button{width:100%;padding:10px;margin:5px 0;border:1px solid #ccc;border-radius:5px;box-sizing:border-box}
+  button{background:#1877f2;color:white;border:none;font-weight:bold;cursor:pointer}
+  button:hover{background:#145dbf}
+ .post{background:white}
+ .post-header{font-weight:bold;margin-bottom:5px}
+ .post-actions button{width:auto;background:#e4e6eb;color:black;margin-right:5px}
+ .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">RwaConnect 🇷🇼</div>
+  
+  <!-- LOGIN / SIGNUP -->
+  <div id="auth" class="auth">
+    <h3>Join RwaConnect</h3>
+    <input id="username" placeholder="Choose Username">
+    <button onclick="signup()">Sign Up / Login</button>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="app" class="hidden">
+    <div class="post-box">
+      <textarea id="postText" placeholder="What's on your mind?"></textarea>
+      <button onclick="createPost()">Post</button>
+    </div>
+    <div id="feed"></div>
+  </div>
+</div>
+
+<!-- FIREBASE -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+<script>
+// 1. YOUR FIREBASE CONFIG - WE WILL SET THIS UP NEXT
+const firebaseConfig = {
+  apiKey: "PASTE_YOUR_API_KEY",
+  authDomain: "PASTE_YOUR_AUTH_DOMAIN", 
+  databaseURL: "PASTE_YOUR_DATABASE_URL",
+  projectId: "PASTE_YOUR_PROJECT_ID",
+  storageBucket: "PASTE_YOUR_STORAGE_BUCKET",
+  appId: "PASTE_YOUR_APP_ID"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let currentUser = localStorage.getItem('rwaconnect_user');
+
+// 2. LOGIN / SIGNUP
+function signup(){
+  const user = document.getElementById('username').value.trim();
+  if(user === '') return alert('Enter username');
+  
+  // Check if username exists
+  db.ref('users/' + user).once('value').then(snap => {
+    if(!snap.exists()){
+      db.ref('users/' + user).set({name: user, joined: Date.now()});
+    }
+    currentUser = user;
+    localStorage.setItem('rwaconnect_user', user);
+    showApp();
+  });
+}
+
+// 3. SHOW APP
+function showApp(){
+  document.getElementById('auth').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  loadPosts();
+}
+
+// 4. CREATE POST
+function createPost(){
+  const text = document.getElementById('postText').value.trim();
+  if(text === '') return;
+  const postId = Date.now();
+  db.ref('posts/' + postId).set({
+    user: currentUser,
+    text: text,
+    likes: 0,
+    likedBy: {},
+    time: Date.now()
+  });
+  document.getElementById('postText').value = '';
+}
+
+// 5. LOAD POSTS
+function loadPosts(){
+  db.ref('posts').orderByChild('time').on('value', snap => {
+    const feed = document.getElementById('feed');
+    feed.innerHTML = '';
+    const posts = [];
+    snap.forEach(child => posts.unshift(child.val())); // newest first
+    posts.forEach(post => {
+      const liked = post.likedBy && post.likedBy[currentUser];
+      feed.innerHTML += `
+      <div class="post">
+        <div class="post-header">${post.user}</div>
+        <div>${post.text}</div>
+        <div class="post-actions">
+          <button onclick="likePost(${post.time})">❤️ ${post.likes || 0}</button>
+        </div>
+      </div>`;
+    });
+  });
+}
+
+// 6. LIKE - 1 PERSON 1 LIKE ONLY
+function likePost(postId){
+  const postRef = db.ref('posts/' + postId);
+  postRef.transaction(post => {
+    if(!post) return;
+    if(!post.likedBy) post.likedBy = {};
+    if(post.likedBy[currentUser]){
+      // unlike
+      post.likes--;
+      post.likedBy[currentUser] = null;
+    } else {
+      // like
+      post.likes++;
+      post.likedBy[currentUser] = true;
+    }
+    return post;
+  });
+}
+
+// Auto login if user exists
+if(currentUser) showApp();
+</script>
+</body>
+</html>
